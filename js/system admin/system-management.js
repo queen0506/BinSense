@@ -260,39 +260,12 @@ function updateSummary(total, active, offline) {
     if (document.getElementById('offline-count')) document.getElementById('offline-count').innerText = offline;
 }
 
-async function loadApprovedLocations() {
-    const select = document.getElementById('approved-bin-location');
-    if (!select) return;
-
-    const { data, error } = await supabase
-        .from('approved_bin_installation_locations')
-        .select('id, label, lat, lng')
-        .eq('active', true)
-        .order('label');
-
-    if (error) {
-        console.warn('Approved installation locations unavailable:', error);
-        return;
-    }
-
-    select.querySelectorAll('option:not(:first-child)').forEach(option => option.remove());
-    (data || []).forEach(site => {
-        const option = document.createElement('option');
-        option.value = String(site.id);
-        option.dataset.lat = String(site.lat);
-        option.dataset.lng = String(site.lng);
-        option.dataset.label = site.label;
-        option.textContent = site.label;
-        select.appendChild(option);
-    });
-}
-
-function setInstallationSelection(lat, lng, label, source) {
+function setInstallationSelection(lat, lng, label) {
     if (!Number.isFinite(lat) || !Number.isFinite(lng) ||
         lat < -90 || lat > 90 || lng < -180 || lng > 180) return;
 
     const requestId = ++installationGeocodeRequestId;
-    selectedInstallation = { lat, lng, label: String(label || '').trim(), source };
+    selectedInstallation = { lat, lng, label: String(label || '').trim() };
     locationConfirmed = false;
     document.getElementById('confirm-bin-location').checked = false;
 
@@ -311,12 +284,11 @@ function setInstallationSelection(lat, lng, label, source) {
         installationMarker.off('dragend');
         installationMarker.on('dragend', event => {
             const position = event.target.getLatLng();
-            setInstallationSelection(position.lat, position.lng, '', 'map');
+            setInstallationSelection(position.lat, position.lng, '');
         });
     }
     if (installationMap) installationMap.setView([lat, lng], 17);
-    if (source === 'map') lookupInstallationAddress(lat, lng, requestId);
-    else setInstallationGeocodeMessage('Predefined installation location label selected.');
+    lookupInstallationAddress(lat, lng, requestId);
 }
 
 function setInstallationGeocodeMessage(message) {
@@ -392,25 +364,10 @@ function initializeInstallationLocationSelector() {
         }).addTo(installationMap);
 
         installationMap.on('click', event => {
-            document.getElementById('approved-bin-location').value = '';
-            setInstallationSelection(event.latlng.lat, event.latlng.lng, '', 'map');
+            setInstallationSelection(event.latlng.lat, event.latlng.lng, '');
         });
     } else {
         installationMap.invalidateSize();
-    }
-
-    const approvedSelect = document.getElementById('approved-bin-location');
-    if (approvedSelect) {
-        approvedSelect.onchange = () => {
-            const option = approvedSelect.options[approvedSelect.selectedIndex];
-            if (!option?.value) {
-                document.getElementById('selected-location-preview').textContent =
-                    selectedInstallation ? `${selectedInstallation.label || 'Selected location'} — ${selectedInstallation.lat}, ${selectedInstallation.lng}` : 'No location selected';
-                return;
-            }
-            setInstallationSelection(Number(option.dataset.lat), Number(option.dataset.lng),
-                option.dataset.label || option.textContent, 'predefined');
-        };
     }
 
     document.getElementById('confirm-bin-location')?.addEventListener('change', event => {
@@ -429,7 +386,6 @@ function initializeInstallationLocationSelector() {
         setInstallationGeocodeMessage('Manual location label entered.');
     };
 
-    loadApprovedLocations();
 }
 
 function toggleView(view) {
@@ -462,9 +418,6 @@ function closeRegisterModal() {
         const input = document.getElementById(inputId);
         if (input) input.value = '';
     });
-    document.getElementById('approved-bin-location')?.replaceChildren(
-        new Option('Pin a location on the map', '')
-    );
     document.getElementById('confirm-bin-location').checked = false;
     document.getElementById('selected-location-preview').textContent = 'No location selected';
     setInstallationGeocodeMessage('');
