@@ -12,7 +12,7 @@ export async function checkLoginActivity() {
     if (state === 'welcome_back') {
         await confirmAction({
             title: 'Welcome back to BinSense',
-            message: 'It’s been at least 30 days since your last sign-in. Your account is now active again. Accounts that go six consecutive months without a sign-in may be suspended after review by a System Admin.',
+            message: 'Your account is active again. \nAfter six months without signing in, a System Admin may suspend it.',
             action: 'Continue to Dashboard',
             cancel: null,
             tone: 'info',
