@@ -59,6 +59,7 @@
     margin: 0 0 20px;
     color: #555d52;
     font-size: 0.9rem;
+    white-space: pre-line;
 }
 
 .action-confirmation form {

@@ -303,88 +303,63 @@ th.sort-desc .sort-icon { opacity: 1; color: var(--lgu-green); transform: rotate
 }
 
 /* ==========================================
-   MOBILE RESPONSIVENESS (Table becomes Cards)
+   MOBILE RESPONSIVENESS (Table Horizontal Scroll)
    ========================================== */
 @media (max-width: 899px) {
-    .logs-table {
-        min-width: 100%;
-        border-collapse: separate;
-        background: transparent;
-        box-shadow: none;
-        display: block;
+    .logs-table-container {
+        overflow-x: auto;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain; 
+        padding: 0 20px; 
     }
 
-    .logs-table thead { display: none; }
+    .logs-table {
+        min-width: 800px; 
+        border-collapse: collapse;
+        background: var(--lgu-surface);
+        border-radius: 12px;
+        box-shadow: var(--lgu-shadow);
+        display: table; 
+        user-select: none; 
+    }
+
+    .logs-table thead { 
+        display: table-header-group; 
+    }
 
     .logs-table tbody {
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
+        display: table-row-group;
     }
 
     .logs-table tr {
-        display: grid;
-        grid-template-columns: 1fr auto;
-        grid-template-areas: 
-            "user category"
-            "role category"
-            "action action"
-            "message message"
-            "time time";
+        display: table-row;
         background: var(--lgu-surface);
-        border: 1px solid var(--lgu-border);
-        border-radius: 16px;
-        padding: 16px;
-        box-shadow: var(--lgu-shadow);
-    }
-
-    .logs-table td {
-        padding: 0;
+        box-shadow: none;
         border: none;
     }
 
-    .col-user {
-        grid-area: user;
-        font-size: 0.95rem;
-        font-weight: 700;
-        color: var(--lgu-text);
-        word-break: break-word;
+    .logs-table th {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background: var(--lgu-page);
+        box-shadow: inset 0 -1px 0 var(--lgu-border), 0 2px 4px rgba(0,0,0,0.05);
+        padding: 12px 14px;
+        font-size: 0.8rem;
     }
 
-    .logs-table td:nth-child(3) {
-        grid-area: role;
-        margin-top: 4px;
+    .logs-table td {
+        display: table-cell;
+        padding: 12px 14px;
+        font-size: 0.8rem;
+        white-space: nowrap; 
     }
 
-    .logs-table td:nth-child(4) {
-        grid-area: category;
-        text-align: right;
+    .logs-table td.col-message {
+        white-space: normal; 
+        min-width: 200px;
     }
-
-    .col-action {
-        grid-area: action;
-        margin-top: 14px;
-        font-size: 0.75rem;
-        font-weight: 800;
-    }
-
-    .col-message {
-        grid-area: message;
-        margin-top: 4px;
-    }
-
-    .col-time {
-        grid-area: time;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-top: 14px;
-        padding-top: 12px;
-        border-top: 1px solid var(--lgu-border);
-    }
-
-    .time-main { font-size: 0.8rem; font-weight: 700; }
-    .time-sub { font-size: 0.75rem; }
 }
 
 /* ==========================================
@@ -499,6 +474,7 @@ th.sort-desc .sort-icon { opacity: 1; color: var(--lgu-green); transform: rotate
     }
 }
 /* --- MOBILE TOOLBAR & FILTER FIX --- */
+/* --- MOBILE TOOLBAR & FILTER FIX --- */
 @media (max-width: 899px) {
     .logs-toolbar {
         width: 100%;
@@ -524,6 +500,11 @@ th.sort-desc .sort-icon { opacity: 1; color: var(--lgu-green); transform: rotate
 
     .logs-search-wrapper {
         max-width: 100%;
+    }
+    
+    /* Siguraduhing may sapat na space sa baba para sa pagination */
+    .logs-pagination {
+        padding: 16px 20px 100px; 
     }
 }
 

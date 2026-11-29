@@ -1,6 +1,8 @@
 import { supabase } from './supabase-init.js';
+import { checkLoginActivity } from './account-activity.js';
 
 let isRegistrationInProgress = false;
+let isLoginInProgress = false;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PASSWORD_PATTERN = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*(),.?":{}|<>]).{8,}$/;
 
@@ -113,6 +115,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (loginForm) {
         loginForm.addEventListener('submit', async (e) => {
             e.preventDefault();
+            if (isLoginInProgress) return;
 
             const email = document.getElementById('loginEmail').value.trim().toLowerCase();
             const pass = document.getElementById('loginPassword').value.trim();
@@ -138,6 +141,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
+            isLoginInProgress = true;
             try {
                 // 1. Authenticate with Supabase
                 const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
@@ -149,29 +153,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 const user = authData.user;
 
-                // 2. CHECK DISABILITY & ENABLEMENT STATUS IN SUPABASE DB
-                const { data: userData } = await supabase
-                    .from('users')
-                    .select('*')
-                    .eq('id', user.id)
-                    .single();
-
-                if (userData && userData.is_disabled === true) {
-                    await writeLog({
-                        user: user.email,
-                        role: userData.role || "unknown",
-                        action: "Blocked Login",
-                        message: "Disabled user attempted access",
-                        category: "security"
-                    });
-
-                    await supabase.auth.signOut(); // Clear the session
-                    if (errorBox) {
-                        errorBox.textContent = "Your account is currently disabled.";
-                        errorBox.style.display = "block";
-                    }
-                    return; 
-                }
+                await checkLoginActivity();
 
                 const role = getRoleByEmail(email);
                 localStorage.setItem('userRole', role);
@@ -183,8 +165,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         id: user.id,
                         name: user.user_metadata?.full_name || "User",
                         email: user.email,
-                        role: role,
-                        is_disabled: false
+                        role: role
                     });
 
                 // AUDIT LOG
@@ -210,6 +191,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 } else {
                     alert(errorMessage);
                 }
+            } finally {
+                isLoginInProgress = false;
             }
         });
     }
@@ -372,33 +355,4 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     });
-});
-
-/* ============================
-   SESSION WATCHER
-============================ */
-supabase.auth.onAuthStateChange(async (event, session) => {
-    // Only auto-redirect on actual SIGNED_IN events, ignoring initial SIGNED_OUT or explicit SIGN_OUT events during registration
-    if (session?.user && event === 'SIGNED_IN' && !isRegistrationInProgress) {
-        const user = session.user;
-
-        const { data: userData } = await supabase
-            .from('users')
-            .select('is_disabled')
-            .eq('id', user.id)
-            .single();
-
-        if (userData && userData.is_disabled === true) {
-            await supabase.auth.signOut();
-            window.location.href = "login.html";
-            return;
-        }
-
-        const path = window.location.pathname;
-        const isLogin = path.includes("login.html") || path.endsWith("/");
-
-        if (isLogin) {
-            window.location.href = getDashboardByEmail(user.email);
-        }
-    }
 });
