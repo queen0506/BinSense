@@ -546,3 +546,5 @@ th.sort-desc .sort-icon { opacity: 1; color: var(--lgu-green); transform: rotate
         box-shadow: 0 0 0 3px rgba(153, 204, 51, 0.15);
     }
 }
+
+.category-badge.alert { background: rgba(220, 38, 38, 0.12); color: #b91c1c; }

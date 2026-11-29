@@ -1,4 +1,9 @@
 const REPORT_STATUSES = ['Pending', 'In Progress', 'Resolved'];
+const DETAIL_COLUMNS = {
+    reports: 'id, bin_id, issue, timestamp, collector, status',
+    incident_reports: 'id, email, title, description, severity, timestamp, status, bin_id, location',
+    device_alerts: 'id, bin_id, alert_type, severity, message, prev_level, curr_level, detected_at, status'
+};
 
 export async function initializeLguNotifications(supabase) {
     const header = document.querySelector('.top-nav');
@@ -214,7 +219,9 @@ export async function initializeLguNotifications(supabase) {
         detailLayer.querySelector('#lguReportDetailTitle').textContent = 'Incident report';
         const reportReference = notification.report_id
             ? { table: 'reports', id: notification.report_id }
-            : { table: 'incident_reports', id: notification.incident_report_id };
+            : notification.device_alert_id
+                ? { table: 'device_alerts', id: notification.device_alert_id }
+                : { table: 'incident_reports', id: notification.incident_report_id };
         activeReport = reportReference;
 
         const loadingMessage = document.createElement('p');
@@ -230,9 +237,7 @@ export async function initializeLguNotifications(supabase) {
 
         const { data: report, error } = await supabase
             .from(reportReference.table)
-            .select(reportReference.table === 'reports'
-                ? 'id, bin_id, issue, timestamp, collector, status'
-                : 'id, email, title, description, severity, timestamp, status, bin_id, location')
+            .select(DETAIL_COLUMNS[reportReference.table])
             .eq('id', reportReference.id)
             .maybeSingle();
 
@@ -244,7 +249,10 @@ export async function initializeLguNotifications(supabase) {
         }
 
         loadingMessage.remove();
-        const reportTitle = reportReference.table === 'reports' ? report.issue : report.title;
+        const isDeviceAlert = reportReference.table === 'device_alerts';
+        const reportTitle = reportReference.table === 'reports'
+            ? report.issue
+            : isDeviceAlert ? notification.title : report.title;
         detailLayer.querySelector('#lguReportDetailTitle').textContent = reportTitle || 'Incident report';
         statusSelect.value = REPORT_STATUSES.includes(report.status) ? report.status : 'Pending';
         statusSelect.disabled = false;
@@ -252,14 +260,19 @@ export async function initializeLguNotifications(supabase) {
         activeReport = { ...reportReference, report };
 
         addDetailField('Issue', reportTitle || 'Not provided');
+        if (isDeviceAlert) {
+            addDetailField('Details', report.message);
+            addDetailField('Fill level change', `${report.prev_level}% → ${report.curr_level}%`);
+            addDetailField('Severity', report.severity || 'Not provided');
+        }
         if (reportReference.table === 'incident_reports' && report.description) {
             addDetailField('Description', report.description);
             addDetailField('Severity', report.severity || 'Not provided');
         }
         addDetailField('Bin', notification.bin_id || report.bin_id || 'Not applicable');
         addDetailField('Location / area', notification.location || report.location || 'Not provided');
-        addDetailField('Submitted by', notification.submitter_name || report.collector || report.email || 'Not provided');
-        addDetailField('Submitted', formatTimestamp(report.timestamp || notification.created_at));
+        addDetailField(isDeviceAlert ? 'Source' : 'Submitted by', notification.submitter_name || report.collector || report.email || 'Not provided');
+        addDetailField(isDeviceAlert ? 'Detected' : 'Submitted', formatTimestamp(report.timestamp || report.detected_at || notification.created_at));
     };
 
     const addDetailField = (label, value) => {

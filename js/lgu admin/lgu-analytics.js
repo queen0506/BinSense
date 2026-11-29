@@ -117,12 +117,12 @@ async function loadBinAddresses(records) {
         console.warn('Unable to load bin installation addresses:', binError);
     }
 
-    (bins || []).forEach(bin => {
-        const label = String(bin.installation_location_label || '').trim();
-        if (label) {
-            addresses.set(bin.id, label);
-            addresses.set(normalizeBinId(bin.id), label);
-            addresses.set(`bin_${normalizeBinId(bin.id)}`, label);
+        (bins || []).forEach(bin => {
+        const installationLabel = String(bin.installation_location_label || '').trim();
+        if (installationLabel) {
+            addresses.set(bin.id, installationLabel);
+            addresses.set(normalizeBinId(bin.id), installationLabel);
+            addresses.set(`bin_${normalizeBinId(bin.id)}`, installationLabel);
             return;
         }
 
@@ -131,14 +131,14 @@ async function loadBinAddresses(records) {
             .filter(value => value && !/^(unassigned|unknown|n\/a|not specified|global)$/i.test(value));
         if (!addressParts.length) return;
 
-        const label = addressParts.join(', ');
+        const fallbackLabel = addressParts.join(', ');
         if (addresses.has(bin.id) ||
             addresses.has(normalizeBinId(bin.id)) ||
             addresses.has(`bin_${normalizeBinId(bin.id)}`)) return;
 
-        addresses.set(bin.id, label);
-        addresses.set(normalizeBinId(bin.id), label);
-        addresses.set(`bin_${normalizeBinId(bin.id)}`, label);
+        addresses.set(bin.id, fallbackLabel);
+        addresses.set(normalizeBinId(bin.id), fallbackLabel);
+        addresses.set(`bin_${normalizeBinId(bin.id)}`, fallbackLabel);
     });
 
     return addresses;
