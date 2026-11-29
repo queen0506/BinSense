@@ -25,6 +25,7 @@ async function writeLog(logData) {
             ]);
 
         if (error) throw error;
+        if (!(await checkLoginActivity())) return;
     } catch (err) {
         console.error("Auth Log failed:", err);
     }
