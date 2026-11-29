@@ -396,14 +396,6 @@ img {
     font-size: 0.95rem;
 }
 
-.installation-selector > label {
-    display: block;
-    margin: 2px 0 7px;
-    color: var(--admin-muted);
-    font-size: 0.82rem;
-    font-weight: 700;
-}
-
 .bin-installation-map {
     width: 100%;
     height: clamp(190px, 30vh, 260px);
