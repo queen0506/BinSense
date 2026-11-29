@@ -92,6 +92,25 @@
                     <span id="modal-role-badge" class="role-badge">Resident</span>
                     <button id="disable-toggle-btn" class="disable-btn" type="button">Disable</button>
                 </div>
+                <form id="account-suspension-form" class="account-suspension-form" hidden>
+                    <label for="account-suspension-reason">Reason for suspension</label>
+                    <select id="account-suspension-reason" required>
+                        <option value="">Select a reason</option>
+                        <option value="inactivity">Six months without signing in</option>
+                        <option value="security">Account security concern</option>
+                        <option value="misuse">Misuse of BinSense</option>
+                        <option value="requested">Requested by the account holder</option>
+                        <option value="other">Other</option>
+                    </select>
+                    <div id="account-suspension-explanation-field" hidden>
+                        <label for="account-suspension-explanation">Explanation shown to the user</label>
+                        <textarea id="account-suspension-explanation" maxlength="300" rows="3"></textarea>
+                    </div>
+                    <div class="account-suspension-actions">
+                        <button type="button" id="cancel-account-suspension" class="disable-btn active-state">Cancel</button>
+                        <button type="submit" class="disable-btn">Confirm Suspension</button>
+                    </div>
+                </form>
             </div>
         </div>
     </main>

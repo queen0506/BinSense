@@ -820,3 +820,35 @@ input:checked + .slider::before {
 #modal-access-error {
     color: #b42318;
 }
+
+.account-suspension-form:not([hidden]) {
+    display: grid;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+.account-suspension-form label {
+    display: block;
+    font-weight: 700;
+}
+
+.account-suspension-form select,
+.account-suspension-form textarea {
+    width: 100%;
+    border: 1px solid #a6ada6;
+    border-radius: 8px;
+    padding: 8px 10px;
+    background: #fff;
+    font: inherit;
+    color: inherit;
+}
+
+.account-suspension-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+#disable-toggle-btn[hidden] {
+    display: none;
+}

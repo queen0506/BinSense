@@ -2,7 +2,11 @@ import { confirmAction } from './action-confirmation.js';
 import { supabase } from './supabase-init.js';
 
 export async function checkLoginActivity() {
-    const { data: state, error } = await supabase.rpc('binsense_login_activity');
+    const { data: activity, error } = await supabase.rpc('binsense_login_activity', {
+        p_include_reason: true
+    });
+    const state = activity?.state;
+    const reason = activity?.reason;
 
     const suspendedForInactivity = state === 'suspended_inactivity';
     const suspended = state === 'suspended' || suspendedForInactivity;
@@ -18,7 +22,9 @@ export async function checkLoginActivity() {
             title: 'Account suspended',
             message: suspendedForInactivity
                 ? 'Your account was suspended after six months without signing in. Contact your BinSense System Administrator to restore access.'
-                : 'Contact your BinSense System Administrator for the reason and to restore access.',
+                : reason
+                    ? `Reason: ${reason}\n\nContact your BinSense System Administrator to restore access.`
+                    : 'Contact your BinSense System Administrator for the reason and to restore access.',
             action: 'Back to Sign In',
             cancel: null,
             tone: 'danger'

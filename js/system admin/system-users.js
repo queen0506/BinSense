@@ -92,11 +92,75 @@ window.openPermissionModal = function(userId, userData, activity) {
     accessError.textContent = '';
     button.disabled = false;
     button.classList.toggle('active-state', suspended);
-    button.textContent = useInactivityAction
-        ? (suspended ? 'Reactivate Account' : 'Suspend Account')
-        : (suspended ? 'Enable' : 'Disable');
+    button.textContent = exempt
+        ? (suspended ? 'Enable' : 'Disable')
+        : (suspended ? 'Reactivate Account' : 'Suspend Account');
+
+    const form = document.getElementById('account-suspension-form');
+    const reason = document.getElementById('account-suspension-reason');
+    const explanation = document.getElementById('account-suspension-explanation');
+    const explanationField = document.getElementById('account-suspension-explanation-field');
+    const submit = form.querySelector('[type="submit"]');
+    const cancel = document.getElementById('cancel-account-suspension');
+    const resetForm = () => {
+        form.reset();
+        form.hidden = true;
+        explanationField.hidden = true;
+        explanation.required = false;
+        reason.querySelector('[value="inactivity"]').disabled = !eligible;
+        button.hidden = false;
+        accessError.textContent = '';
+    };
+
+    resetForm();
+    reason.onchange = () => {
+        const needsExplanation = reason.value === 'other';
+        explanationField.hidden = !needsExplanation;
+        explanation.required = needsExplanation;
+        accessError.textContent = '';
+    };
+    cancel.onclick = () => {
+        resetForm();
+        button.focus();
+    };
+    form.onsubmit = async event => {
+        event.preventDefault();
+        if (submit.disabled) return;
+        const text = reason.value === 'other' ? explanation.value.trim() : null;
+        if (reason.value === 'other' && !text) {
+            accessError.textContent = 'Enter an explanation for this suspension.';
+            explanation.focus();
+            return;
+        }
+
+        submit.disabled = true;
+        cancel.disabled = true;
+        accessError.textContent = '';
+        try {
+            const { error } = await supabase.rpc('binsense_suspend_account', {
+                p_user_id: userId,
+                p_reason: reason.value,
+                p_explanation: text
+            });
+            if (error) throw error;
+            window.closeModal();
+            if (activeRoleName) window.loadUsersByRole(activeRoleName);
+        } catch (error) {
+            accessError.textContent = error.message || 'Unable to suspend account.';
+        } finally {
+            submit.disabled = false;
+            cancel.disabled = false;
+        }
+    };
 
     button.onclick = async () => {
+        if (!exempt && !suspended) {
+            button.hidden = true;
+            form.hidden = false;
+            reason.focus();
+            return;
+        }
+
         const confirmed = await confirmAction({
             title: `${button.textContent}?`,
             message: suspended
