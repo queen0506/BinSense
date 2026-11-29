@@ -1,5 +1,6 @@
 // --- 1. Imports ---
 import { supabase } from '../supabase-init.js';
+import { checkLoginActivity } from '../account-activity.js';
 
 // --- 2. DOM Elements ---
 const loginSec = document.getElementById('login-section');
@@ -30,13 +31,16 @@ const loginForm = document.getElementById('login-form');
 if (loginForm) {
     loginForm.addEventListener('submit', (e) => {
         e.preventDefault();
+        if (suppressRedirect) return;
         const email = loginForm.querySelector('input[type=email]').value.trim();
         const password = loginForm.querySelector('input[type=password]').value.trim();
         const errorElement = document.getElementById('login-error');
 
+        suppressRedirect = true;
         supabase.auth.signInWithPassword({ email, password })
-            .then(({ error }) => {
+            .then(async ({ error }) => {
                 if (error) throw error;
+                await checkLoginActivity();
                 errorElement.style.display = 'none';
                 errorElement.textContent = '';
                 window.location.href = 'collection-dashboard.html';
@@ -56,7 +60,8 @@ if (loginForm) {
 
                 errorElement.textContent = message;
                 errorElement.style.display = 'block';
-            });
+            })
+            .finally(() => { suppressRedirect = false; });
     });
 }
 

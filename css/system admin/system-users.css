@@ -795,3 +795,28 @@ input:checked + .slider::before {
     max-width: 100%;
     overflow-x: auto;
 }
+.account-user-card {
+    width: 100%;
+    min-width: 0;
+    text-align: left;
+    font-family: inherit;
+    flex-wrap: wrap;
+}
+
+.account-user-card small {
+    display: block;
+    overflow-wrap: anywhere;
+}
+
+.account-activity-badge {
+    border-radius: 999px;
+    padding: 4px 8px;
+    color: #754300;
+    background: #fff0d7;
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+#modal-access-error {
+    color: #b42318;
+}
