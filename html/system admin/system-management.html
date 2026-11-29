@@ -7,6 +7,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Reddit+Sans:wght@400;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="../../css/system admin/system-management.css">
     <link rel="stylesheet" href="../../css/system admin/system-management-modern.css">
+     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 </head>
 <body>
 
@@ -62,17 +63,30 @@
                 <input type="text" id="new-bin-id" placeholder="Bin ID (e.g., 01)" class="modal-input">
                 <p id="new-bin-id-error" class="registration-field-error" role="alert" hidden></p>
             </div>
-            
-            <div class="coord-inputs">
-                <div class="registration-field">
-                    <input type="number" id="new-bin-lat" placeholder="Latitude" step="any" class="modal-input">
-                    <p id="new-bin-lat-error" class="registration-field-error" role="alert" hidden></p>
+
+            <fieldset class="installation-selector">
+                <legend>Installation location</legend>
+                <label for="approved-bin-location">Predefined approved location</label>
+                <select id="approved-bin-location" class="modal-input">
+                    <option value="">Pin a location on the map</option>
+                </select>
+
+                <div id="bin-installation-map" class="bin-installation-map" aria-label="Map for selecting the smart bin installation location"></div>
+
+                <div class="registration-field location-label-field">
+                    <label for="new-bin-location-label">Location label</label>
+                    <input type="text" id="new-bin-location-label" class="modal-input" placeholder="Review or enter an installation location label">
+                    <p id="new-bin-location-error" class="registration-field-error location-geocode-status" role="status" aria-live="polite" hidden></p>
                 </div>
-                <div class="registration-field">
-                    <input type="number" id="new-bin-lng" placeholder="Longitude" step="any" class="modal-input">
-                    <p id="new-bin-lng-error" class="registration-field-error" role="alert" hidden></p>
+                <div class="location-preview" aria-live="polite">
+                    <strong>Selected location:</strong>
+                    <span id="selected-location-preview">No location selected</span>
                 </div>
-            </div>
+                <label class="location-confirmation">
+                    <input type="checkbox" id="confirm-bin-location">
+                    Confirm this installation location
+                </label>
+            </fieldset>
             <div class="modal-actions">
                 <button type="button" class="cancel-btn">Cancel</button>
                 <button type="button" class="confirm-btn">Register Device</button>
@@ -92,6 +106,7 @@
     </footer>
 </div>
 
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script type="module" src="../../js/system admin/system-management.js"></script>
 </body>
 </html>

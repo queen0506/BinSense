@@ -189,7 +189,7 @@ document.addEventListener('DOMContentLoaded', () => {
         let reportBins = {};
         if (missingBinIds.length) {
             const { data: bins, error: binError } = await supabase.from('bins')
-                .select('id, barangay, street')
+                .select('id, installation_location_label, barangay, street')
                 .in('id', missingBinIds);
             if (requestId !== incidentReportRequest) return;
             if (binError) {
@@ -223,16 +223,17 @@ document.addEventListener('DOMContentLoaded', () => {
             const location = document.createElement('p');
             location.className = 'incident-report-location';
             const reportLocation = reportLocationLabels.get(report.bin_id);
+            const installationLabel = String(bin?.installation_location_label || '').trim();
             const barangay = String(bin?.barangay || '').trim();
             const street = String(bin?.street || '').trim();
             const isUsableLocation = value => value && !/^(unassigned|unknown|n\/a|not specified|global)$/i.test(value);
             location.textContent = reportLocation
                 ? `Location: ${reportLocation}`
-                : isUsableLocation(barangay)
-                    ? `Area: ${barangay}`
-                    : isUsableLocation(street)
-                        ? `Location: ${street}`
-                        : 'Area not available';
+                : isUsableLocation(installationLabel)
+                    ? `Location: ${installationLabel}`
+                    : isUsableLocation(street) || isUsableLocation(barangay)
+                        ? `Location: ${[street, barangay].filter(isUsableLocation).join(', ')}`
+                        : 'Installation location not specified';
             const timestamp = document.createElement('time');
             timestamp.className = 'incident-report-time';
             timestamp.dateTime = report.timestamp || '';
