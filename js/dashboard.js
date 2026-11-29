@@ -248,6 +248,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Check auth session on load
     const { data: { user } } = await supabase.auth.getUser();
 
+    if (!user) {
+        window.location.replace('login.html');
+        return;
+    }
+
+    const { error: accessError } = await supabase.from('users')
+        .select('id')
+        .eq('id', user.id)
+        .maybeSingle();
+    if (accessError?.code === '42501') {
+        await supabase.auth.signOut({ scope: 'local' });
+        window.location.replace('login.html');
+        return;
+    }
+
     if (user) {
         loadUserProfile(user); 
         initNotifications(user);

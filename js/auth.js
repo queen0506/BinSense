@@ -181,6 +181,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 window.location.href = getDashboardByEmail(user.email);
 
             } catch (err) {
+                if (err.code === 'binsense_suspension_shown') return;
                 console.error("Login Error:", err);
                 let errorMessage = err.message || "Invalid email or password.";
                 if (err.message === "Failed to fetch" || err.name === "TypeError") {

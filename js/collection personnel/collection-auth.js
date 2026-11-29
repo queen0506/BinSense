@@ -47,6 +47,7 @@ if (loginForm) {
                 window.location.href = 'collection-dashboard.html';
             })
             .catch(err => {
+                if (err.code === 'binsense_suspension_shown') return;
                 let message = 'Invalid email or password';
 
                 if (err.status === 429) {
@@ -125,14 +126,7 @@ supabase.auth.onAuthStateChange((_event, session) => {
     if (suppressRedirect) return; // skip if we've asked to hold off
 
     const path = window.location.pathname;
-    if (user) {
-        // If logged in and on a login page, go to the matching dashboard
-        if (path.includes("index.html") || path.includes("login.html")) {
-            window.location.href = 'dashboard.html';
-        } else if (path.includes("collection-login.html")) {
-            window.location.href = 'collection-dashboard.html';
-        }
-    } else {
+    if (!user) {
         // If NOT logged in and trying to access a dashboard, go to the matching login
         if (path.includes("dashboard.html") || path.includes("menu.html") || path.includes("analytics.html") || path.includes("history.html")) {
             window.location.href = 'login.html';

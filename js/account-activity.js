@@ -30,7 +30,9 @@ export async function checkLoginActivity() {
             tone: 'danger'
         });
 
-        return false;
+        throw Object.assign(new Error('Account suspended.'), {
+            code: 'binsense_suspension_shown'
+        });
     }
 
     if (state === 'welcome_back') {
