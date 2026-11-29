@@ -158,8 +158,8 @@
 
     /* Modal */
     .modal-content {
-        width: min(92vw, 520px);
-        max-width: 520px;
-        padding: 32px;
+        width: min(92vw, 680px);
+        max-width: 680px;
+        padding: 28px;
     }
 }

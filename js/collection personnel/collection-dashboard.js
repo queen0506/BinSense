@@ -97,11 +97,14 @@ function setEtaPanel(message, stops = [], visible = true) {
 }
 
 function getBinInstallationAddress(bin) {
+    const label = String(bin.installation_location_label || '').trim();
+    if (label) return label;
+
     const parts = [bin.street, bin.barangay]
         .map(value => String(value || '').trim())
         .filter(value => value && !/^(unassigned|unknown|n\/a|not specified|global)$/i.test(value));
 
-    return parts.join(', ') || 'Location not assigned';
+    return parts.join(', ') || 'Installation location not specified';
 }
 
 function initEtaPanelToggle() {
@@ -331,7 +334,7 @@ function createCollectionPopup(bin, etaText = 'Calculating ETA…') {
     wrapper.className = 'bin-popup';
     wrapper.style.cssText = 'padding:8px; font-family:sans-serif; text-align:center;';
 
-    // Confirmed citizen address first, then the bin's own street/barangay.
+    // Use the smart bin's installation location, never a Citizen residential address.
     const heading = document.createElement('h4');
     heading.textContent = bin.locationLabel || getBinInstallationAddress(bin);
     heading.style.cssText = 'margin:0 0 8px 0;';

@@ -9,7 +9,7 @@ let etaRequestId = 0;
 let etaRefreshTimer = null;
 const LGU_DISPATCH_ORIGIN = { lat: 14.835450894364168, lng: 120.28780553731539 }; // Same fallback the Waste Collector map uses: the bin's own street/barangay.
 
-const UNASSIGNED_LOCATION_LABEL = 'Location not assigned';
+const UNASSIGNED_LOCATION_LABEL = 'Installation location not specified';
 
 function escapeHtml(value) {
     return String(value).replace(/[&<>"']/g, character => ({
@@ -23,6 +23,9 @@ function escapeHtml(value) {
 
 // Same fallback the Waste Collector map uses: the bin's own street/barangay. const LGU_DISPATCH_ORIGIN = { lat: 14.835450894364168, lng: 120.28780553731539 };
 function getBinInstallationAddress(bin) {
+    const label = String(bin.installation_location_label || '').trim();
+    if (label) return label;
+
     const parts = [bin.street, bin.barangay]
         .map(value => String(value || '').trim())
         .filter(value => value && !/^(unassigned|unknown|n\/a|not specified|global)$/i.test(value));
@@ -49,75 +52,36 @@ async function loadRouteLocationLabels(path) {
                     row.location_label.trim())
                 .forEach(row => labels.set(row.bin_id, row.location_label.trim()));
         } else {
-            console.warn('Unable to load confirmed Citizen addresses for the LGU route:', error);
+            console.warn('Unable to load LGU route bin installation addresses:', error);
         }
     } catch (error) {
-        console.error('Unable to load confirmed Citizen addresses for the LGU route:', error);
+        console.error('Unable to load LGU route bin installation addresses:', error);
     }
 
     const unresolvedIds = binIds.filter(binId => !labels.has(binId));
     if (!unresolvedIds.length) return labels;
 
     try {
-        const [{ data: connections, error: connectionError }, { data: bins, error: binError }] = await Promise.all([
-            supabase.from('user_connected_bins').select('bin_id, user_id').in('bin_id', unresolvedIds),
-            supabase.from('bins').select('id, street, barangay').in('id', unresolvedIds)
-        ]);
+        const { data: bins, error: binError } =
+            await supabase.from('bins')
+                .select('id, installation_location_label, street, barangay')
+                .in('id', unresolvedIds);
 
         if (!binError) {
             (bins || []).forEach(bin => {
+                const label = String(bin.installation_location_label || '').trim();
+                if (label) {
+                    labels.set(bin.id, label);
+                    return;
+                }
                 const parts = [bin.street, bin.barangay]
                     .map(value => String(value || '').trim())
                     .filter(value => value && !/^(unassigned|unknown|n\/a|not specified|global)$/i.test(value));
                 if (parts.length) labels.set(bin.id, parts.join(', '));
             });
         }
-
-        if (!connectionError) {
-            const userIdsByBin = new Map();
-            (connections || []).forEach(connection => {
-                const userIds = userIdsByBin.get(connection.bin_id) || [];
-                userIds.push(connection.user_id);
-                userIdsByBin.set(connection.bin_id, userIds);
-            });
-
-            const uniqueConnections = [];
-            userIdsByBin.forEach((userIds, binId) => {
-                if (new Set(userIds).size === 1) {
-                    uniqueConnections.push({ binId, userId: userIds[0] });
-                }
-            });
-            if (!uniqueConnections.length) return labels;
-
-            const { data: profiles, error: profileError } = await supabase
-                .from('users')
-                .select('id, role, address_confirmed, house_number, street_name, barangay, city_municipality, province')
-                .in('id', [...new Set(uniqueConnections.map(connection => connection.userId))]);
-
-            if (!profileError) {
-                const profilesById = new Map((profiles || []).map(profile => [profile.id, profile]));
-                uniqueConnections.forEach(({ binId, userId }) => {
-                    const profile = profilesById.get(userId);
-                    if (String(profile?.role || '').trim().toLowerCase() !== 'citizen' ||
-                        profile.address_confirmed !== true) return;
-
-                    const houseAndStreet = [profile.house_number, profile.street_name]
-                        .map(value => String(value || '').trim())
-                        .filter(Boolean)
-                        .join(' ');
-                    const addressParts = [
-                        houseAndStreet,
-                        profile.barangay,
-                        profile.city_municipality,
-                        profile.province
-                    ].map(value => String(value || '').trim())
-                        .filter(value => value && !/^(unassigned|unknown|n\/a|not specified|global)$/i.test(value));
-                    if (addressParts.length) labels.set(binId, addressParts.join(', '));
-                });
-            }
-        }
     } catch (fallbackError) {
-        console.error('Unable to load fallback bin/Citizen addresses:', fallbackError);
+        console.error('Unable to load fallback bin installation addresses:', fallbackError);
     }
 
     return labels;

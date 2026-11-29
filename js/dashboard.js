@@ -60,6 +60,17 @@ let activeChannels = {};
 let modalChannel = null;
 let currentCitizenAddressLabel = 'Location not assigned';
 
+function getBinInstallationLocation(bin) {
+    const label = String(bin?.installation_location_label || '').trim();
+    if (label) return label;
+
+    const parts = [bin?.street, bin?.barangay]
+        .map(value => String(value || '').trim())
+        .filter(value => value && !/^(unassigned|unknown|n\/a|not specified|global)$/i.test(value));
+
+    return parts.join(', ') || 'Installation location not specified';
+}
+
 function getConfirmedCitizenAddressLabel(profile) {
     if (profile?.address_confirmed !== true) return 'Location not assigned';
 
@@ -81,7 +92,12 @@ function getConfirmedCitizenAddressLabel(profile) {
 function refreshCitizenBinLocationLabels() {
     document.querySelectorAll('.citizen-bin-card .bin-location, #detailsBody .bin-location')
         .forEach(element => {
-            element.textContent = currentCitizenAddressLabel;
+            const binId = element.closest('[data-bin-id]')?.dataset.binId;
+            if (!binId) return;
+            supabase.from('bins').select('*').eq('id', binId).maybeSingle()
+                .then(({ data }) => {
+                    if (data) element.textContent = getBinInstallationLocation(data);
+                });
         });
 }
 
@@ -686,7 +702,7 @@ function updateCardUI(cardElement, id, data) {
         </div>
         <div style="color: #ccc;">›</div>
     `;
-    cardElement.querySelector('.bin-location').textContent = currentCitizenAddressLabel;
+    cardElement.querySelector('.bin-location').textContent = getBinInstallationLocation(data);
 }
 
 async function showDetails(id) {
@@ -733,7 +749,7 @@ function renderDetailsModal(container, id, data) {
         <p><strong>Last Sync:</strong> ${data.last_sync ? new Date(data.last_sync).toLocaleTimeString() : 'Never'}</p>
         <button onclick="removeBin('${id}')" style="color:#FF3B30; background:none; border:1px solid #FF3B30; padding:10px; width:100%; margin-top:10px; border-radius:8px; cursor:pointer;">Disconnect</button>
     `;
-    container.querySelector('.bin-location').textContent = currentCitizenAddressLabel;
+    container.querySelector('.bin-location').textContent = getBinInstallationLocation(data);
 }
 
 window.removeBin = async function(id) {

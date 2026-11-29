@@ -1,11 +1,16 @@
 import { confirmAction, confirmDiscard, showSuccessAlert, showErrorAlert } from '../action-confirmation.js';
 import { supabase } from '../supabase-init.js';
+import { reverseGeocode } from '../citizen-address.js';
 let activeBinId = null;
 let registrationInProgress = false;
-let connectedCitizenLocationLabels = new Map();
 let duplicateCheckTimer = null;
 let duplicateCheckVersion = 0;
 let registrationToastTimer = null;
+let installationMap = null;
+let installationMarker = null;
+let selectedInstallation = null;
+let locationConfirmed = false;
+let installationGeocodeRequestId = 0;
 
 document.addEventListener('DOMContentLoaded', () => {
     // Open Modal
@@ -13,7 +18,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (addBtn) {
         addBtn.onclick = () => {
             const modal = document.getElementById('register-modal');
-            if (modal) modal.style.display = 'flex';
+            if (modal) {
+                modal.style.display = 'flex';
+                initializeInstallationLocationSelector();
+            }
         };
     }
 
@@ -26,7 +34,7 @@ document.addEventListener('DOMContentLoaded', () => {
         };
     }
 
-    ['new-bin-id', 'new-bin-lat', 'new-bin-lng'].forEach(inputId => {
+    ['new-bin-id'].forEach(inputId => {
         const input = document.getElementById(inputId);
         if (input) input.addEventListener('input', scheduleDuplicateCheck);
     });
@@ -76,11 +84,14 @@ function getDeviceOnlineStatus(lastSyncTimestamp, rawStatus) {
 }
 
 function getBinInstallationLocation(bin) {
+    const label = String(bin.installation_location_label || '').trim();
+    if (label) return label;
+
     const parts = [bin.street, bin.barangay]
         .map(value => String(value || '').trim())
         .filter(value => value && !/^(unassigned|unknown|n\/a|not specified|global)$/i.test(value));
 
-    return parts.join(', ') || 'Location not assigned';
+    return parts.join(', ') || 'Installation location not specified';
 }
 
 function getBinIdVariants(value) {
@@ -89,76 +100,8 @@ function getBinIdVariants(value) {
     return [...new Set([binId, normalizedId, normalizedId && `bin_${normalizedId}`].filter(Boolean))];
 }
 
-function getConfirmedCitizenAddressLabel(profile) {
-    if (String(profile?.role || '').trim().toLowerCase() !== 'citizen' ||
-        profile.address_confirmed !== true) return null;
-
-    const houseAndStreet = [profile.house_number, profile.street_name]
-        .map(value => String(value || '').trim())
-        .filter(Boolean)
-        .join(' ');
-    const parts = [
-        houseAndStreet,
-        profile.barangay,
-        profile.city_municipality,
-        profile.province
-    ].map(value => String(value || '').trim())
-        .filter(value => value && !/^(unassigned|unknown|n\/a|not specified|global)$/i.test(value));
-
-    return parts.join(', ') || null;
-}
-
-async function loadConnectedCitizenLocationLabels(binIds) {
-    const labels = new Map();
-    if (binIds.length === 0) return labels;
-
-    const lookupIds = [...new Set(binIds.flatMap(getBinIdVariants))];
-    const { data: connections, error: connectionError } = await supabase
-        .from('user_connected_bins')
-        .select('bin_id, user_id')
-        .in('bin_id', lookupIds);
-    if (connectionError) throw connectionError;
-
-    const connectionsByBinId = new Map();
-    for (const connection of connections || []) {
-        const matchingConnections = connectionsByBinId.get(connection.bin_id) || [];
-        matchingConnections.push(connection);
-        connectionsByBinId.set(connection.bin_id, matchingConnections);
-    }
-
-    const userIds = [...new Set(
-        (connections || []).map(connection => connection.user_id).filter(Boolean)
-    )];
-    if (userIds.length === 0) return labels;
-
-    const { data: profiles, error: profileError } = await supabase
-        .from('users')
-        .select('id, role, address_confirmed, house_number, street_name, barangay, city_municipality, province')
-        .in('id', userIds);
-    if (profileError) throw profileError;
-
-    const profilesById = new Map((profiles || []).map(profile => [profile.id, profile]));
-    const uniqueCitizenConnections = binIds.flatMap(binId => {
-        const citizenConnections = getBinIdVariants(binId)
-            .flatMap(variant => connectionsByBinId.get(variant) || [])
-            .filter(connection =>
-                String(profilesById.get(connection.user_id)?.role || '').trim().toLowerCase() === 'citizen'
-            );
-        return citizenConnections.length === 1
-            ? [{ binId, userId: citizenConnections[0].user_id }]
-            : [];
-    });
-
-    for (const { binId, userId } of uniqueCitizenConnections) {
-        const addressLabel = getConfirmedCitizenAddressLabel(profilesById.get(userId));
-        if (addressLabel) labels.set(binId, addressLabel);
-    }
-
-    return labels;
-}
-
 function getBinLocationLabel(bin) {
-    return connectedCitizenLocationLabels.get(bin.id) || getBinInstallationLocation(bin);
+    return getBinInstallationLocation(bin);
 }
 
 async function loadRegisteredBins() {
@@ -173,16 +116,8 @@ async function loadRegisteredBins() {
         let total = 0, active = 0, offline = 0;
 
         if (!data || data.length === 0) {
-            connectedCitizenLocationLabels = new Map();
             updateSummary(0, 0, 0);
             return;
-        }
-
-        try {
-            connectedCitizenLocationLabels = await loadConnectedCitizenLocationLabels(data.map(bin => bin.id));
-        } catch (locationError) {
-            connectedCitizenLocationLabels = new Map();
-            console.error('Unable to load connected Citizen addresses:', locationError);
         }
 
         for (const bin of data) {
@@ -241,16 +176,6 @@ function startLiveUpdate(binId) {
             if (error) throw error;
 
             if (bin) {
-                try {
-                    const locationLabels = await loadConnectedCitizenLocationLabels([binId]);
-                    const locationLabel = locationLabels.get(binId);
-                    if (locationLabel) connectedCitizenLocationLabels.set(binId, locationLabel);
-                    else connectedCitizenLocationLabels.delete(binId);
-                } catch (locationError) {
-                    connectedCitizenLocationLabels.delete(binId);
-                    console.error('Unable to refresh connected Citizen address:', locationError);
-                }
-
                 const calculatedStatus = getDeviceOnlineStatus(bin.last_sync, bin.status);
                 const isOffline = calculatedStatus === 'OFFLINE';
                 
@@ -335,6 +260,178 @@ function updateSummary(total, active, offline) {
     if (document.getElementById('offline-count')) document.getElementById('offline-count').innerText = offline;
 }
 
+async function loadApprovedLocations() {
+    const select = document.getElementById('approved-bin-location');
+    if (!select) return;
+
+    const { data, error } = await supabase
+        .from('approved_bin_installation_locations')
+        .select('id, label, lat, lng')
+        .eq('active', true)
+        .order('label');
+
+    if (error) {
+        console.warn('Approved installation locations unavailable:', error);
+        return;
+    }
+
+    select.querySelectorAll('option:not(:first-child)').forEach(option => option.remove());
+    (data || []).forEach(site => {
+        const option = document.createElement('option');
+        option.value = String(site.id);
+        option.dataset.lat = String(site.lat);
+        option.dataset.lng = String(site.lng);
+        option.dataset.label = site.label;
+        option.textContent = site.label;
+        select.appendChild(option);
+    });
+}
+
+function setInstallationSelection(lat, lng, label, source) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) ||
+        lat < -90 || lat > 90 || lng < -180 || lng > 180) return;
+
+    const requestId = ++installationGeocodeRequestId;
+    selectedInstallation = { lat, lng, label: String(label || '').trim(), source };
+    locationConfirmed = false;
+    document.getElementById('confirm-bin-location').checked = false;
+
+    const labelInput = document.getElementById('new-bin-location-label');
+    if (labelInput) labelInput.value = selectedInstallation.label;
+
+    const preview = document.getElementById('selected-location-preview');
+    if (preview) {
+        preview.textContent = `${selectedInstallation.label || 'Location label not specified'} — ${lat}, ${lng}`;
+    }
+    setInstallationGeocodeMessage('');
+
+    if (installationMarker) installationMarker.setLatLng([lat, lng]);
+    else if (installationMap) installationMarker = L.marker([lat, lng], { draggable: true }).addTo(installationMap);
+    if (installationMarker) {
+        installationMarker.off('dragend');
+        installationMarker.on('dragend', event => {
+            const position = event.target.getLatLng();
+            setInstallationSelection(position.lat, position.lng, '', 'map');
+        });
+    }
+    if (installationMap) installationMap.setView([lat, lng], 17);
+    if (source === 'map') lookupInstallationAddress(lat, lng, requestId);
+    else setInstallationGeocodeMessage('Predefined installation location label selected.');
+}
+
+function setInstallationGeocodeMessage(message) {
+    const status = document.getElementById('new-bin-location-error');
+    if (!status) return;
+    status.textContent = message;
+    status.hidden = !message;
+}
+
+function formatInstallationAddress(address) {
+    const houseAndStreet = [address.houseNumber, address.streetName]
+        .map(value => String(value || '').trim())
+        .filter(Boolean)
+        .join(' ');
+    const parts = [
+        houseAndStreet,
+        address.barangay,
+        address.cityMunicipality,
+        address.province,
+        address.postalCode
+    ].map(value => String(value || '').trim())
+        .filter(value => value && !/^(unassigned|unknown|n\/a|not specified|global)$/i.test(value));
+    return parts.filter((value, index) =>
+        parts.findIndex(part => part.toLowerCase() === value.toLowerCase()) === index
+    ).join(', ');
+}
+
+async function lookupInstallationAddress(lat, lng, requestId) {
+    setInstallationGeocodeMessage('Looking up the installation address...');
+    try {
+        const address = await reverseGeocode(lat, lng);
+        if (requestId !== installationGeocodeRequestId ||
+            selectedInstallation?.lat !== lat ||
+            selectedInstallation?.lng !== lng) return;
+
+        const label = formatInstallationAddress(address);
+        if (!label) {
+            setInstallationGeocodeMessage('No readable address was found. Enter the installation label manually.');
+            return;
+        }
+
+        selectedInstallation.label = label;
+        const labelInput = document.getElementById('new-bin-location-label');
+        if (labelInput) labelInput.value = label;
+
+        locationConfirmed = false;
+        document.getElementById('confirm-bin-location').checked = false;
+        const preview = document.getElementById('selected-location-preview');
+        if (preview) preview.textContent = `${label} — ${lat}, ${lng}`;
+
+        const complete = Boolean(address.streetName && address.cityMunicipality);
+        setInstallationGeocodeMessage(complete
+            ? 'Address detected. Review or edit the label before confirming.'
+            : 'Address details are incomplete. Review or enter the label manually.');
+    } catch (error) {
+        if (requestId !== installationGeocodeRequestId ||
+            selectedInstallation?.lat !== lat ||
+            selectedInstallation?.lng !== lng) return;
+        console.warn('Smart bin installation address lookup failed:', error);
+        setInstallationGeocodeMessage('Address lookup failed. Enter the installation label manually.');
+    }
+}
+
+function initializeInstallationLocationSelector() {
+    const mapElement = document.getElementById('bin-installation-map');
+    if (!mapElement || typeof L === 'undefined') return;
+
+    if (!installationMap) {
+        installationMap = L.map(mapElement).setView([14.835450894364168, 120.28780553731539], 15);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; OpenStreetMap contributors'
+        }).addTo(installationMap);
+
+        installationMap.on('click', event => {
+            document.getElementById('approved-bin-location').value = '';
+            setInstallationSelection(event.latlng.lat, event.latlng.lng, '', 'map');
+        });
+    } else {
+        installationMap.invalidateSize();
+    }
+
+    const approvedSelect = document.getElementById('approved-bin-location');
+    if (approvedSelect) {
+        approvedSelect.onchange = () => {
+            const option = approvedSelect.options[approvedSelect.selectedIndex];
+            if (!option?.value) {
+                document.getElementById('selected-location-preview').textContent =
+                    selectedInstallation ? `${selectedInstallation.label || 'Selected location'} — ${selectedInstallation.lat}, ${selectedInstallation.lng}` : 'No location selected';
+                return;
+            }
+            setInstallationSelection(Number(option.dataset.lat), Number(option.dataset.lng),
+                option.dataset.label || option.textContent, 'predefined');
+        };
+    }
+
+    document.getElementById('confirm-bin-location')?.addEventListener('change', event => {
+        locationConfirmed = event.target.checked && Boolean(selectedInstallation);
+    });
+    const locationLabelInput = document.getElementById('new-bin-location-label');
+    if (locationLabelInput) locationLabelInput.oninput = event => {
+        if (!selectedInstallation) return;
+        installationGeocodeRequestId++;
+        selectedInstallation.label = event.target.value.trim();
+        locationConfirmed = false;
+        document.getElementById('confirm-bin-location').checked = false;
+        const preview = document.getElementById('selected-location-preview');
+        if (preview) preview.textContent =
+            `${selectedInstallation.label || 'Location label not specified'} — ${selectedInstallation.lat}, ${selectedInstallation.lng}`;
+        setInstallationGeocodeMessage('Manual location label entered.');
+    };
+
+    loadApprovedLocations();
+}
+
 function toggleView(view) {
     const listView = document.getElementById('device-list-view');
     const realtimeView = document.getElementById('realtime-status-view');
@@ -358,12 +455,25 @@ function closeRegisterModal() {
     const modal = document.getElementById('register-modal');
     if (modal) modal.style.display = 'none';
 
+    installationGeocodeRequestId++;
     clearTimeout(duplicateCheckTimer);
     duplicateCheckVersion++;
-    ['new-bin-id', 'new-bin-lat', 'new-bin-lng'].forEach(inputId => {
+    ['new-bin-id', 'new-bin-location-label'].forEach(inputId => {
         const input = document.getElementById(inputId);
         if (input) input.value = '';
     });
+    document.getElementById('approved-bin-location')?.replaceChildren(
+        new Option('Pin a location on the map', '')
+    );
+    document.getElementById('confirm-bin-location').checked = false;
+    document.getElementById('selected-location-preview').textContent = 'No location selected';
+    setInstallationGeocodeMessage('');
+    selectedInstallation = null;
+    locationConfirmed = false;
+    if (installationMarker) {
+        installationMap.removeLayer(installationMarker);
+        installationMarker = null;
+    }
     clearRegistrationFieldErrors();
 }
 
@@ -385,8 +495,7 @@ function setRegistrationFieldError(inputId, message) {
 
 function clearRegistrationFieldErrors() {
     setRegistrationFieldError('new-bin-id', '');
-    setRegistrationFieldError('new-bin-lat', '');
-    setRegistrationFieldError('new-bin-lng', '');
+    setRegistrationFieldError('new-bin-location-label', '');
 }
 
 function showRegistrationToast(message, isError = false) {
@@ -407,8 +516,9 @@ function showRegistrationToast(message, isError = false) {
 function getRegistrationValues() {
     return {
         rawId: document.getElementById('new-bin-id')?.value.trim() || '',
-        lat: document.getElementById('new-bin-lat')?.value.trim() || '',
-        lng: document.getElementById('new-bin-lng')?.value.trim() || ''
+        lat: selectedInstallation ? String(selectedInstallation.lat) : '',
+        lng: selectedInstallation ? String(selectedInstallation.lng) : '',
+        locationLabel: document.getElementById('new-bin-location-label')?.value.trim() || ''
     };
 }
 
@@ -443,9 +553,11 @@ async function findExistingBinData(rawId, lat, lng) {
 
 function showDuplicateErrors(duplicateId, duplicateCoordinates) {
     setRegistrationFieldError('new-bin-id', duplicateId ? 'This Bin ID exists.' : '');
-    const coordinateMessage = duplicateCoordinates ? 'Coordinates exist.' : '';
-    setRegistrationFieldError('new-bin-lat', coordinateMessage);
-    setRegistrationFieldError('new-bin-lng', coordinateMessage);
+    if (duplicateCoordinates) {
+        setRegistrationFieldError('new-bin-location-label', 'These coordinates already belong to a registered bin.');
+    } else {
+        setRegistrationFieldError('new-bin-location-label', '');
+    }
 }
 
 function scheduleDuplicateCheck() {
@@ -469,14 +581,20 @@ function scheduleDuplicateCheck() {
 async function processRegistration() {
     if (registrationInProgress) return;
 
-    const { rawId, lat, lng } = getRegistrationValues();
+    const { rawId, lat, lng, locationLabel } = getRegistrationValues();
 
     clearRegistrationFieldErrors();
-    if (!rawId || !lat || !lng) {
+    if (!rawId || !lat || !lng || !locationConfirmed) {
         if (!rawId) setRegistrationFieldError('new-bin-id', 'Enter a Bin ID.');
-        if (!lat) setRegistrationFieldError('new-bin-lat', 'Enter a latitude.');
-        if (!lng) setRegistrationFieldError('new-bin-lng', 'Enter a longitude.');
+        if (!lat || !lng) setRegistrationFieldError('new-bin-location-label', 'Select and confirm an installation location.');
+        else if (!locationConfirmed) setRegistrationFieldError('new-bin-location-label', 'Confirm the selected installation location.');
         document.querySelector('#register-modal [aria-invalid="true"]')?.focus();
+        return;
+    }
+
+    if (!locationLabel) {
+        setRegistrationFieldError('new-bin-location-label', 'Enter or review the installation location label.');
+        document.getElementById('new-bin-location-label')?.focus();
         return;
     }
 
@@ -492,8 +610,7 @@ async function processRegistration() {
     const invalidLatitude = !Number.isFinite(latitude) || Math.abs(latitude) > 90;
     const invalidLongitude = !Number.isFinite(longitude) || Math.abs(longitude) > 180;
     if (invalidLatitude || invalidLongitude) {
-        if (invalidLatitude) setRegistrationFieldError('new-bin-lat', 'Enter a latitude from -90 to 90.');
-        if (invalidLongitude) setRegistrationFieldError('new-bin-lng', 'Enter a longitude from -180 to 180.');
+        setRegistrationFieldError('new-bin-location-label', 'The selected coordinates are invalid.');
         document.querySelector('#register-modal [aria-invalid="true"]')?.focus();
         return;
     }
@@ -503,6 +620,7 @@ async function processRegistration() {
         status: "available",
         lat: latitude,
         lng: longitude,
+        installation_location_label: locationLabel,
         level: 0,
         volume: 0
     };

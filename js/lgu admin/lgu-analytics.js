@@ -75,7 +75,7 @@ function getBinAddress(record, addresses) {
         const address = addresses.get(candidate);
         if (address && address !== 'Location not assigned') return address;
     }
-    return 'Location not assigned';
+    return 'Installation location not specified';
 }
 
 async function loadBinAddresses(records) {
@@ -111,13 +111,21 @@ async function loadBinAddresses(records) {
 
     const { data: bins, error: binError } = await supabase
         .from('bins')
-        .select('id, street, barangay')
+        .select('id, installation_location_label, street, barangay')
         .in('id', lookupIds);
     if (binError) {
         console.warn('Unable to load bin installation addresses:', binError);
     }
 
     (bins || []).forEach(bin => {
+        const label = String(bin.installation_location_label || '').trim();
+        if (label) {
+            addresses.set(bin.id, label);
+            addresses.set(normalizeBinId(bin.id), label);
+            addresses.set(`bin_${normalizeBinId(bin.id)}`, label);
+            return;
+        }
+
         const addressParts = [bin.street, bin.barangay]
             .map(value => String(value || '').trim())
             .filter(value => value && !/^(unassigned|unknown|n\/a|not specified|global)$/i.test(value));
@@ -131,66 +139,6 @@ async function loadBinAddresses(records) {
         addresses.set(bin.id, label);
         addresses.set(normalizeBinId(bin.id), label);
         addresses.set(`bin_${normalizeBinId(bin.id)}`, label);
-    });
-
-    const { data: connections, error: connectionError } = await supabase
-        .from('user_connected_bins')
-        .select('bin_id, user_id')
-        .in('bin_id', lookupIds);
-    if (connectionError) {
-        console.warn('Unable to load bin citizen connections:', connectionError);
-        return addresses;
-    }
-
-    const userIdsByBin = new Map();
-    (connections || []).forEach(connection => {
-        if (!connection?.bin_id || !connection?.user_id) return;
-        const userIds = userIdsByBin.get(connection.bin_id) || [];
-        userIds.push(connection.user_id);
-        userIdsByBin.set(connection.bin_id, userIds);
-    });
-
-    const uniqueConnections = [];
-    userIdsByBin.forEach((userIds, binId) => {
-        if (new Set(userIds).size !== 1) return;
-        uniqueConnections.push({ binId, userId: userIds[0] });
-    });
-
-    if (!uniqueConnections.length) return addresses;
-
-    const userIds = [...new Set(uniqueConnections.map(connection => connection.userId))];
-    const { data: profiles, error: profileError } = await supabase
-        .from('users')
-        .select('id, role, address_confirmed, house_number, street_name, barangay, city_municipality, province')
-        .in('id', userIds);
-    if (profileError) {
-        console.warn('Unable to load confirmed citizen addresses:', profileError);
-        return addresses;
-    }
-
-    const profilesById = new Map((profiles || []).map(profile => [profile.id, profile]));
-    uniqueConnections.forEach(({ binId, userId }) => {
-        const profile = profilesById.get(userId);
-        if (String(profile?.role || '').trim().toLowerCase() !== 'citizen' ||
-            profile.address_confirmed !== true) return;
-
-        const houseAndStreet = [profile.house_number, profile.street_name]
-            .map(value => String(value || '').trim())
-            .filter(Boolean)
-            .join(' ');
-        const parts = [
-            houseAndStreet,
-            profile.barangay,
-            profile.city_municipality,
-            profile.province
-        ].map(value => String(value || '').trim())
-            .filter(value => value && !/^(unassigned|unknown|n\/a|not specified|global)$/i.test(value));
-        if (!parts.length) return;
-
-        const label = parts.join(', ');
-        addresses.set(binId, label);
-        addresses.set(normalizeBinId(binId), label);
-        addresses.set(`bin_${normalizeBinId(binId)}`, label);
     });
 
     return addresses;

@@ -396,11 +396,14 @@ let detailsModalRequestId = 0;
 let activeDetailsStatus = null;
 
 function getBinFallbackLocation(bin) {
+    const label = String(bin.installation_location_label || '').trim();
+    if (label) return label;
+
     const parts = [bin.street, bin.barangay]
         .map(value => String(value || '').trim())
         .filter(value => value && !/^(unassigned|unknown|n\/a|not specified|global)$/i.test(value));
 
-    return parts.join(', ') || 'Location not assigned';
+    return parts.join(', ') || 'Installation location not specified';
 }
 
 window.openDetails = async (status) => {
@@ -449,7 +452,7 @@ window.openDetails = async (status) => {
         });
         renderCards();
     } catch (error) {
-        console.warn('Unable to load confirmed Citizen addresses for bin details:', error);
+        console.warn('Unable to load bin installation addresses for details:', error);
     }
 };
 
