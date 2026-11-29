@@ -40,6 +40,7 @@ if (loginForm) {
         supabase.auth.signInWithPassword({ email, password })
             .then(async ({ error }) => {
                 if (error) throw error;
+                if (!(await checkLoginActivity())) return;
                 await checkLoginActivity();
                 errorElement.style.display = 'none';
                 errorElement.textContent = '';
