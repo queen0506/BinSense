@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BinSense - Collection Report</title>
+    <title>BinSense - Operations Report</title>
     <link href="https://fonts.googleapis.com/css2?family=Reddit+Sans:wght@400;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="../../css/system admin/system-reports.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -19,7 +19,7 @@
                 <path d="M15 18l-6-6 6-6"></path>
             </svg>
         </a>
-        <h1 class="dashboard-title">Collection Report</h1>
+        <h1 class="dashboard-title">Operations Report</h1>
     </header>
 
     <main class="main-content">
@@ -57,6 +57,10 @@
                     <span id="missedCollections" class="summary-val" style="color: #F44336;">0</span>
                     <p class="summary-label">Uncollected</p>
                 </div>
+                <div class="summary-card">
+                    <span id="totalAlerts" class="summary-val" style="color: #D84315;">0</span>
+                    <p class="summary-label">Device Alerts</p>
+                </div>
             </div>
 
             <div class="chart-card">
@@ -89,6 +93,27 @@
                     <button id="reportNextPage" class="page-button" type="button" disabled>Next</button>
                 </div>
             </div>
+
+            <div class="report-card" style="margin-top: 18px;">
+                <h3 class="section-title">Device Alerts</h3>
+                <p class="alert-section-description">Tampering and abnormal device activity detected by the BinSense sensor system.</p>
+                <div class="table-wrapper">
+                    <table id="alertsTable">
+                        <thead style="display: table-header-group;">
+                            <tr>
+                                <th>Detected</th>
+                                <th>Bin ID</th>
+                                <th>Alert Type</th>
+                                <th>Severity</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="alertsBody">
+                            <tr><td colspan="5" class="loading-text">Loading device alerts...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </div>
     </main>
 
@@ -104,8 +129,8 @@
 
 <div id="pdf-template" style="display: none; box-sizing: border-box; width: 794px; padding: 36px; background: #fff; color: #000; font-family: Arial, Helvetica, sans-serif; font-size: 14px; font-stretch: normal; line-height: 1.35; letter-spacing: 0; text-rendering: geometricPrecision; -webkit-text-size-adjust: 100%;">
     <div style="text-align: center; border-bottom: 3px solid #000; padding-bottom: 10px; margin-bottom: 20px;">
-        <h1 style="margin: 0; font-size: 24px;">BINSENSE COLLECTION REPORT</h1>
-        <p style="margin: 5px 0 0 0; font-size: 14px;">Waste Collection Record</p>
+        <h1 style="margin: 0; font-size: 24px;">BINSENSE OPERATIONS REPORT</h1>
+        <p style="margin: 5px 0 0 0; font-size: 14px;">Waste Collection and Device Alerts</p>
     </div>
 
     <div style="display: flex; justify-content: space-between; margin-bottom: 20px; font-size: 14px;">
@@ -115,7 +140,7 @@
         </div>
         <div style="text-align: right;">
             <strong>Prepared By:</strong> <span id="pdf-admin-name"></span><br>
-            <strong>Record Type:</strong> Waste Collection
+            <strong>Report Category:</strong> Operations
         </div>
     </div>
 

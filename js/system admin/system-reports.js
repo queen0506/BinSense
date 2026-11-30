@@ -3,6 +3,8 @@ import { EAST_BAJAC_BAJAC } from '../citizen-address.js';
 
 let allLogs = []; 
 let filteredLogs = []; 
+let allAlerts = [];
+let filteredAlerts = [];
 let myChart = null;
 let currentFilter = 'daily'; 
 const PAGE_SIZE = 1000;
@@ -75,6 +77,9 @@ document.addEventListener('DOMContentLoaded', () => {
         .on('postgres_changes', { event: '*', schema: 'public', table: 'collection_logs' }, () => {
             fetchAllData(); 
         })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'device_alerts' }, () => {
+            fetchAllData();
+        })
         .subscribe();
 
     let chartResizeTimer;
@@ -119,11 +124,32 @@ async function fetchAllData() {
     } catch (error) {
         console.error('Error fetching logs:', error);
         allLogs = [];
-        filteredLogs = [];
-        updateUI();
-        reportBody.innerHTML = `<tr><td colspan="4" class="loading-text">Unable to load report data. Please try again.</td></tr>`;
-        document.getElementById('reportPageInfo').textContent = 'Records unavailable';
-        return;
+        reportBody.innerHTML = `<tr><td colspan="4" class="loading-text">Unable to load collection records.</td></tr>`;
+    }
+
+    try {
+        const alerts = [];
+        let from = 0;
+
+        while (true) {
+            const { data, error } = await supabase
+                .from('device_alerts')
+                .select('*')
+                .order('detected_at', { ascending: false })
+                .range(from, from + PAGE_SIZE - 1);
+
+            if (error) throw error;
+            if (!data?.length) break;
+
+            alerts.push(...data);
+            if (data.length < PAGE_SIZE) break;
+            from += PAGE_SIZE;
+        }
+
+        allAlerts = alerts;
+    } catch (error) {
+        console.error('Error fetching device alerts:', error);
+        allAlerts = [];
     }
 
     applyFilter(currentFilter); 
@@ -155,6 +181,23 @@ function applyFilter(filterType) {
         return false;
     });
 
+    filteredAlerts = allAlerts.filter(alert => {
+        const alertDateObj = new Date(alert.detected_at);
+        if (Number.isNaN(alertDateObj.getTime())) return false;
+        const alertDateKey = getManilaDateKey(alertDateObj);
+
+        if (filterType === 'daily') return alertDateKey === todayKey;
+        if (filterType === 'weekly') {
+            const weekStart = new Date(todayMidnight);
+            const mondayIndex = (todayMidnight.getUTCDay() + 6) % 7;
+            weekStart.setUTCDate(weekStart.getUTCDate() - mondayIndex);
+            return alertDateKey >= weekStart.toISOString().slice(0, 10) && alertDateKey <= todayKey;
+        }
+        if (filterType === 'monthly') return alertDateKey.slice(0, 7) === todayKey.slice(0, 7);
+        if (filterType === 'all') return true;
+        return false;
+    });
+
     updateUI();
 }
 
@@ -172,9 +215,11 @@ function updateUI() {
     document.getElementById('completedCollections').textContent = completed;
     document.getElementById('pendingCollections').textContent = pending;
     document.getElementById('missedCollections').textContent = missed;
+    document.getElementById('totalAlerts').textContent = filteredAlerts.length;
 
-    setExportAvailability(filteredLogs.length > 0);
+    setExportAvailability(filteredLogs.length > 0 || filteredAlerts.length > 0);
     renderTable();
+    renderAlertsTable();
     renderChart(filteredLogs);
 }
 
@@ -220,6 +265,52 @@ function renderTable() {
         document.getElementById('reportPrevPage').disabled = currentPage === 1;
         document.getElementById('reportNextPage').disabled = currentPage === totalPages;
     }
+}
+
+function renderAlertsTable() {
+    const tableBody = document.getElementById('alertsBody');
+    if (!tableBody) return;
+
+    if (filteredAlerts.length === 0) {
+        tableBody.innerHTML = `<tr><td colspan="5" class="loading-text">No device alerts found.</td></tr>`;
+        return;
+    }
+
+    tableBody.innerHTML = filteredAlerts.slice(0, TABLE_PAGE_SIZE).map(alert => {
+        const severity = String(alert.severity || 'Unknown');
+        const status = String(alert.status || 'Pending');
+        const severityClass = /high/i.test(severity) ? 'high' : /low/i.test(severity) ? 'low' : 'medium';
+        const statusClass = status === 'Resolved'
+            ? 'resolved'
+            : status === 'In Progress'
+                ? 'progress'
+                : 'pending';
+
+        return `<tr>
+            <td>${escapeHtml(formatDate(alert.detected_at, true))}</td>
+            <td>${escapeHtml(formatBinId(alert.bin_id_snapshot || alert.bin_id))}</td>
+            <td>${escapeHtml(formatAlertType(alert.alert_type))}</td>
+            <td><span class="alert-severity ${severityClass}">${escapeHtml(severity)}</span></td>
+            <td><span class="alert-status ${statusClass}">${escapeHtml(status)}</span></td>
+        </tr>`;
+    }).join('');
+}
+
+function formatAlertType(value) {
+    const type = String(value || '').trim();
+    if (/suspected[_ -]?tampering/i.test(type)) return 'Suspected Tampering';
+    return type
+        ? type.replace(/[_-]+/g, ' ').replace(/\b\w/g, character => character.toUpper())
+        : 'Device Alert';
+}
+
+function getAlertStatusCounts(alerts) {
+    const counts = { Pending: 0, 'In Progress': 0, Resolved: 0 };
+    alerts.forEach(alert => {
+        const status = String(alert.status || 'Pending');
+        if (Object.prototype.hasOwnProperty.call(counts, status)) counts[status]++;
+    });
+    return counts;
 }
 
 function renderChart(logs) {
@@ -646,7 +737,7 @@ async function getAveragePeakFill(filterType) {
 }
 
 async function exportXLSX() {
-    if (filteredLogs.length === 0) return;
+    if (filteredLogs.length === 0 && filteredAlerts.length === 0) return;
 
     const ExcelJS = window.ExcelJS;
     if (!ExcelJS?.Workbook) {
@@ -668,8 +759,8 @@ async function exportXLSX() {
         workbook.creator = 'BinSense';
         workbook.created = generatedAt;
         workbook.modified = generatedAt;
-        workbook.subject = `Collection report - ${getFilterLabel(currentFilter)}`;
-        workbook.title = 'BinSense Collection Report';
+        workbook.subject = `Operations report - ${getFilterLabel(currentFilter)}`;
+        workbook.title = 'BinSense Operations Report';
         workbook.company = 'BinSense';
 
         const summary = workbook.addWorksheet('Report Summary', {
@@ -682,14 +773,14 @@ async function exportXLSX() {
             { width: 28 }
         ];
         summary.mergeCells('A1:D1');
-        summary.getCell('A1').value = 'BINSENSE COLLECTION REPORT';
+        summary.getCell('A1').value = 'BINSENSE OPERATIONS REPORT';
         summary.getCell('A1').font = { name: 'Aptos Display', size: 18, bold: true, color: { argb: 'FFFFFFFF' } };
         summary.getCell('A1').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF48742C' } };
         summary.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
         summary.getRow(1).height = 36;
 
         summary.mergeCells('A2:D2');
-        summary.getCell('A2').value = 'Waste Collection Record';
+        summary.getCell('A2').value = 'Waste Collection and Device Alert Register';
         summary.getCell('A2').font = { name: 'Aptos', size: 11, color: { argb: 'FF64705F' }, italic: true };
         summary.getCell('A2').alignment = { horizontal: 'center', vertical: 'middle' };
         summary.getRow(2).height = 22;
@@ -700,7 +791,7 @@ async function exportXLSX() {
         summary.getCell('D4').value = generatedAtPhilippine;
         summary.getCell('D4').numFmt = 'mmm d, yyyy h:mm AM/PM';
         summary.getCell('A5').value = 'Record Type';
-        summary.getCell('B5').value = 'Waste Collection';
+        summary.getCell('B5').value = 'Operations';
         summary.getCell('C5').value = 'Total Records';
         summary.getCell('D5').value = filteredLogs.length;
 
@@ -756,6 +847,71 @@ async function exportXLSX() {
             row.getCell(3).alignment = { horizontal: 'center', vertical: 'middle' };
             if (index === 0) row.getCell(2).font = { name: 'Aptos', size: 10, bold: true, color: { argb: 'FF48742C' } };
         });
+        const alertRow = summary.addRow(['Device Alerts', filteredAlerts.length, filteredAlerts.length ? 1 : 0]);
+        alertRow.height = 21;
+        alertRow.eachCell(cell => {
+            cell.font = { name: 'Aptos', size: 10, bold: true, color: { argb: 'FFC62828' } };
+            cell.border = { bottom: { style: 'thin', color: { argb: 'FFDCE4D7' } } };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFEBEE' } };
+        });
+        alertRow.getCell(3).numFmt = '0';
+
+        const alertsSheet = workbook.addWorksheet('Device Alerts', {
+            properties: { tabColor: { argb: 'FFF44336' } },
+            views: [{ state: 'frozen', ySplit: 4 }]
+        });
+        alertsSheet.columns = [
+            { key: 'detected', width: 24 },
+            { key: 'binId', width: 16 },
+            { key: 'alertType', width: 24 },
+            { key: 'fillChange', width: 18 },
+            { key: 'severity', width: 14 },
+            { key: 'status', width: 16 }
+        ];
+        alertsSheet.mergeCells('A1:F1');
+        alertsSheet.getCell('A1').value = 'DEVICE ALERT REGISTER';
+        alertsSheet.getCell('A1').font = { name: 'Aptos Display', size: 16, bold: true, color: { argb: 'FFFFFFFF' } };
+        alertsSheet.getCell('A1').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFC62828' } };
+        alertsSheet.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+        alertsSheet.getRow(1).height = 32;
+        alertsSheet.mergeCells('A2:F2');
+        alertsSheet.getCell('A2').value = `Reporting period: ${getFilterLabel(currentFilter)} | ${filteredAlerts.length} alert${filteredAlerts.length === 1 ? '' : 's'} detected`;
+        alertsSheet.getCell('A2').alignment = { horizontal: 'center' };
+        alertsSheet.getRow(4).values = ['Detected Date & Time', 'Bin ID', 'Alert Type', 'Fill Level Change', 'Severity', 'Status'];
+        alertsSheet.getRow(4).eachCell(cell => {
+            cell.font = { name: 'Aptos', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFB71C1C' } };
+            cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+        });
+        alertsSheet.getRow(4).height = 30;
+        [...filteredAlerts].sort((a, b) => new Date(b.detected_at) - new Date(a.detected_at)).forEach((alert, index) => {
+            const previous = Number(alert.prev_level);
+            const current = Number(alert.curr_level);
+            const fillChange = Number.isFinite(previous) && Number.isFinite(current)
+                ? `${previous}% to ${current}%`
+                : 'Not available';
+            const row = alertsSheet.addRow([
+                toPhilippineWallClockDate(alert.detected_at) || 'Date unavailable',
+                formatBinId(alert.bin_id_snapshot || alert.bin_id),
+                formatAlertType(alert.alert_type),
+                fillChange,
+                String(alert.severity || 'Unknown'),
+                String(alert.status || 'Pending')
+            ]);
+            row.height = 26;
+            row.eachCell(cell => {
+                cell.font = { name: 'Aptos', size: 10 };
+                cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: index % 2 === 0 ? 'FFFFF7F7' : 'FFFFFFFF' } };
+                cell.border = { bottom: { style: 'hair', color: { argb: 'FFE0D0D0' } } };
+                cell.alignment = { vertical: 'top', wrapText: true };
+            });
+            row.getCell(1).numFmt = 'mmm d, yyyy h:mm AM/PM';
+            row.getCell(4).alignment = { vertical: 'middle', horizontal: 'center' };
+            row.getCell(5).alignment = { vertical: 'middle', horizontal: 'center' };
+            row.getCell(6).alignment = { vertical: 'middle', horizontal: 'center' };
+        });
+        alertsSheet.autoFilter = { from: 'A4', to: `F${Math.max(4, alertsSheet.rowCount)}` };
+        alertsSheet.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
 
         summary.views = [{ state: 'frozen', ySplit: 8 }];
         summary.pageSetup = { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 1 };
@@ -896,7 +1052,7 @@ async function exportPDF() {
     const pdfAdminName = document.getElementById('pdf-admin-name');
     if (pdfAdminName) pdfAdminName.textContent = adminName;
 
-    if (filteredLogs.length === 0) return alert("No data to export.");
+    if (filteredLogs.length === 0 && filteredAlerts.length === 0) return alert("No data to export.");
     const button = document.getElementById('exportPdfBtn');
     const element = document.getElementById('pdf-template');
     if (!element) {
@@ -976,8 +1132,8 @@ async function exportPDF() {
             compress: true
         });
         pdf.setProperties({
-            title: 'BinSense Collection Report',
-            subject: `Collection report - ${getFilterLabel(currentFilter)}`,
+            title: 'BinSense Operations Report',
+            subject: `Operations report - ${getFilterLabel(currentFilter)}`,
             author: adminName,
             creator: 'BinSense'
         });
@@ -993,7 +1149,7 @@ async function exportPDF() {
             pdf.setFont('helvetica', 'normal');
             pdf.setFontSize(8);
             pdf.setTextColor(110);
-            pdf.text('BinSense Collection Report', margin, pageHeight - 7);
+            pdf.text('BinSense Operations Report', margin, pageHeight - 7);
             pdf.text(`Page ${pageNumber} of ${totalPages}`, pageWidth - margin, pageHeight - 7, { align: 'right' });
             pdf.setTextColor(0);
         };
@@ -1011,11 +1167,11 @@ async function exportPDF() {
 
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(20);
-        pdf.text('BINSENSE COLLECTION REPORT', pageWidth / 2, y, { align: 'center' });
+        pdf.text('BINSENSE OPERATIONS REPORT', pageWidth / 2, y, { align: 'center' });
         y += 7;
         pdf.setFont('helvetica', 'normal');
         pdf.setFontSize(11);
-        pdf.text('Waste Collection Record', pageWidth / 2, y, { align: 'center' });
+        pdf.text('Waste Collection and Device Alert Register', pageWidth / 2, y, { align: 'center' });
         y += 5;
         pdf.setLineWidth(0.6);
         pdf.line(margin, y, pageWidth - margin, y);
@@ -1034,7 +1190,7 @@ async function exportPDF() {
         pdf.text(`Report Period: ${getFilterLabel(currentFilter)}`, pageWidth - margin, y, { align: 'right' });
         y += 5;
         pdf.text(`Prepared By: ${adminName}`, margin, y);
-        pdf.text('Record Type: Waste Collection', pageWidth - margin, y, { align: 'right' });
+        pdf.text('Report Category: Operations', pageWidth - margin, y, { align: 'right' });
         y += 10;
 
         pdf.setFont('helvetica', 'bold');
@@ -1047,6 +1203,7 @@ async function exportPDF() {
             ['Collected', counts.Completed],
             ['For Collection', counts.Pending],
             ['Uncollected', counts.Missed],
+            ['Device Alerts', filteredAlerts.length],
             ['Average Peak Fill', document.getElementById('pdf-average-peak').textContent]
         ];
         const tableWidth = pageWidth - (margin * 2);
@@ -1072,6 +1229,88 @@ async function exportPDF() {
         if (chartSource) {
             pdf.addImage(chartSource, 'PNG', margin, y, tableWidth, 70);
             y += 75;
+        }
+
+        if (filteredAlerts.length > 0) {
+            if (y + 18 > pageHeight - 20) {
+                pdf.addPage();
+                y = 18;
+            }
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(12);
+            pdf.text('Device Alert Register', margin, y);
+            y += 5;
+
+            const alertStatusCounts = getAlertStatusCounts(filteredAlerts);
+            pdf.setFont('helvetica', 'normal');
+            pdf.setFontSize(8);
+            pdf.setTextColor(90);
+            pdf.text(
+                `Pending: ${alertStatusCounts.Pending}  |  In Progress: ${alertStatusCounts['In Progress']}  |  Resolved: ${alertStatusCounts.Resolved}`,
+                margin,
+                y
+            );
+            pdf.setTextColor(0);
+            y += 5;
+
+            const alertColumnWidths = [48, 28, 45, 42, 27];
+            const alertHeaders = ['Detected', 'Bin ID', 'Alert Type', 'Fill Level Change', 'Status'];
+            pdf.setFillColor(235, 235, 235);
+            pdf.rect(margin, y, tableWidth, 8, 'F');
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(8);
+            let alertX = margin;
+            alertHeaders.forEach((header, index) => {
+                pdf.text(header, alertX + 2, y + 5.5);
+                alertX += alertColumnWidths[index];
+            });
+            y += 8;
+
+            pdf.setFont('helvetica', 'normal');
+            [...filteredAlerts]
+                .sort((first, second) => new Date(second.detected_at) - new Date(first.detected_at))
+                .slice(0, 10)
+                .forEach((alert, rowIndex) => {
+                    const previous = Number(alert.prev_level);
+                    const current = Number(alert.curr_level);
+                    const values = [
+                        formatDate(alert.detected_at, true),
+                        formatBinId(alert.bin_id_snapshot || alert.bin_id),
+                        formatAlertType(alert.alert_type),
+                        Number.isFinite(previous) && Number.isFinite(current) ? `${previous}% to ${current}%` : 'Not available',
+                        String(alert.status || 'Pending')
+                    ];
+                    const wrapped = values.map((value, index) =>
+                        pdf.splitTextToSize(value, alertColumnWidths[index] - 4)
+                    );
+                    const alertRowHeight = Math.max(10, ...wrapped.map(lines => lines.length * 3.5 + 4));
+
+                    if (y + alertRowHeight > pageHeight - 24) {
+                        pdf.addPage();
+                        y = 18;
+                        drawPageHeader('Device Alerts');
+                        y = 25;
+                    }
+
+                    pdf.setFillColor(rowIndex % 2 === 0 ? 255 : 248, rowIndex % 2 === 0 ? 255 : 248, rowIndex % 2 === 0 ? 255 : 248);
+                    pdf.rect(margin, y, tableWidth, alertRowHeight, 'FD');
+                    let x = margin;
+                    values.forEach((value, index) => {
+                        if (index === 4) {
+                            if (value === 'Resolved') pdf.setTextColor(46, 125, 50);
+                            else if (value === 'In Progress') pdf.setTextColor(175, 120, 0);
+                            else pdf.setTextColor(178, 38, 30);
+                        } else {
+                            pdf.setTextColor(30);
+                        }
+                        pdf.text(wrapped[index], x + 2, y + 4.5, { lineHeightFactor: 1 });
+                        x += alertColumnWidths[index];
+                    });
+                    pdf.setTextColor(0);
+                    y += alertRowHeight;
+                });
+
+            y += 8;
         }
 
         if (isMobileExport) {
